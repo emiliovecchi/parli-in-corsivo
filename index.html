@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Parli in Corsivo?</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; user-select: none; }
+body { background: linear-gradient(135deg, #0f0c29, #302b63, #24243e); color: #fff; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center; }
+.screen { display: none; width: 100%; max-width: 420px; }
+.screen.active { display: flex; flex-direction: column; align-items: center; }
+h1 { font-size: 2.5rem; font-weight: 900; margin-bottom: 10px; color: #ff5e62; }
+p.subtitle { color: #ccc; font-size: 1rem; margin-bottom: 30px; }
+.btn { width: 100%; padding: 18px; border: none; border-radius: 16px; font-size: 1.2rem; font-weight: 800; cursor: pointer; margin-bottom: 15px; color: white; }
+.btn-primary { background: linear-gradient(90deg, #ff007f, #ff5e62); }
+.btn-secondary { background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3); }
+.card-phrase { background: rgba(255,255,255,0.1); border-radius: 20px; padding: 25px; margin: 20px 0; font-size: 1.3rem; font-weight: 700; line-height: 1.4; }
+.mic-btn { width: 115px; height: 115px; border-radius: 50%; background: #ff007f; border: none; color: white; font-size: 2.5rem; cursor: pointer; margin: 15px 0; transition: 0.15s; }
+.mic-btn.recording { background: #ff2a2a; box-shadow: 0 0 25px #ff2a2a; }
+.meter-bg { width: 80%; height: 14px; background: rgba(255,255,255,0.15); border-radius: 10px; overflow: hidden; margin-bottom: 15px; }
+.meter-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #00f260, #ffeb3b, #ff007f); transition: width 0.08s; }
+.score-box { background: #1f1c2c; border-radius: 24px; padding: 30px 20px; width: 100%; margin-bottom: 20px; border: 2px solid #ff007f; }
+.percentage { font-size: 4.5rem; font-weight: 900; color: #ffeb3b; margin: 10px 0; }
+.verdict-title { font-size: 1.5rem; font-weight: 800; margin-bottom: 10px; color: #ff8c00; }
+.stats-text { font-size: 0.9rem; color: #ddd; margin-top: 15px; background: rgba(0,0,0,0.3); padding: 10px; border-radius: 10px; }
+.disclaimer { font-size: 0.75rem; color: #888; margin-top: 25px; }
+</style>
+</head>
+<body>
+
+<div id="home-screen" class="screen active">
+    <h1>Parli in Corsivo?</h1>
+    <p class="subtitle">Il test vocale definitivo per capire quanto hai alzato il gomito.</p>
+    <button class="btn btn-primary" onclick="startGame('singolo')">🎤 Test Singolo</button>
+    <button class="btn btn-secondary" onclick="startGame('amici')">🍻 Sfida tra Amici</button>
+    <p class="disclaimer">Gioco solo per divertimento. Se hai bevuto, non guidare mai.</p>
+</div>
+
+<div id="game-screen" class="screen">
+    <p id="mode-label" style="color: #ff8c00; font-weight: bold;">LEGGI AD ALTA VOCE:</p>
+    <div id="phrase-display" class="card-phrase">Caricamento frase...</div>
+    <div class="meter-bg"><div id="volume-bar" class="meter-bar"></div></div>
+    <p id="status-text" style="color: #ccc; margin-bottom: 10px;">1. Tocca il microfono<br>2. Leggi la frase<br>3. Ritocca per fermare</p>
+    <button id="mic-button" class="mic-btn" onclick="toggleRecording()">🎙️</button>
+    <button class="btn btn-secondary" onclick="nextPhrase()">🔄 Cambia frase</button>
+</div>
+
+<div id="result-screen" class="screen">
+    <div class="score-box">
+        <p style="font-size: 0.9rem;">LIVELLO CORSIVO</p>
+        <div id="score-percent" class="percentage">0%</div>
+        <div id="verdict-title" class="verdict-title">Analisi...</div>
+        <p id="verdict-desc">...</p>
+        <div id="stats-box" class="stats-text">Analisi tono e ritmo completata</div>
+    </div>
+    <button class="btn btn-primary" onclick="shareResult()">📲 Condividi Risultato</button>
+    <button class="btn btn-secondary" onclick="goHome()">🔁 Gioca Ancora</button>
+</div>
+
+<script>
+const frasi = [
+    "Trentatré trentini entrarono a Trento tutti e trentatré trotterellando",
+    "Sopra la panca la capra campa sotto la panca la capra crepa",
+    "Apelle figlio di Apollo fece una palla di pelle di pollo",
+    "No giuro sto benissimo prendo giusto un bicchiere d'acqua frizzante",
+    "Non sono ubriaco sei tu che ti muovi troppo velocemente",
+    "Il cuoco cuoce in cucina e dice che la cuccagna è cominciata",
+    "Se l'arcivescovo di Costantinopoli si disarcivescoviscostantinopolizzasse",
+    "Domani mattina mi sveglio alle sette e vado subito a correre"
+];
+
+let isRecording = false;
+let audioCtx, analyser, microphone, stream;
+let startTime = 0;
+let volumeSamples = [];
+let pauseCount = 0;
+let animFrame;
+
+function startGame(mode) {
+    document.getElementById('mode-label').innerText = mode === 'amici' ? "🍻 PASSA IL TELEFONO E LEGGI:" : "🎤 LEGGI AD ALTA VOCE:";
+    nextPhrase();
+    showScreen('game-screen');
+}
+
+function nextPhrase() {
+    const phrase = frasi[Math.floor(Math.random() * frasi.length)];
+    document.getElementById('phrase-display').innerText = `"${phrase}"`;
+    document.getElementById('status-text').innerHTML = "1. Tocca il microfono<br>2. Leggi la frase<br>3. Ritocca per fermare";
+    document.getElementById('volume-bar').style.width = "0%";
+}
+
+async function toggleRecording() {
+    if (!isRecording) {
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            analyser = audioCtx.createAnalyser();
+            microphone = audioCtx.createMediaStreamSource(stream);
+            microphone.connect(analyser);
+            analyser.fftSize = 256;
+
+            isRecording = true;
+            startTime = Date.now();
+            volumeSamples = [];
+            pauseCount = 0;
+
+            document.getElementById('mic-button').classList.add('recording');
+            document.getElementById('status-text').innerHTML = "🔴 STO ASCOLTANDO...<br>Premi di nuovo appena hai finito!";
+            monitorAudio();
+        } catch (err) {
+            alert("Attiva il permesso del Microfono nelle Impostazioni del telefono per questa app!");
+        }
+    } else {
+        finishRecording();
+    }
+}
+
+function monitorAudio() {
+    if (!isRecording) return;
+    const dataArray = new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteFrequencyData(dataArray);
+    let sum = 0;
+    for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+    let avg = sum / dataArray.length;
+
+    volumeSamples.push(avg);
+    if (avg < 8) pauseCount++;
+
+    let barWidth = Math.min(100, Math.round(avg * 2.2));
+    document.getElementById('volume-bar').style.width = barWidth + "%";
+
+    animFrame = requestAnimationFrame(monitorAudio);
+}
+
+function finishRecording() {
+    isRecording = false;
+    cancelAnimationFrame(animFrame);
+    document.getElementById('mic-button').classList.remove('recording');
+    document.getElementById('volume-bar').style.width = "0%";
+
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    if (audioCtx) audioCtx.close();
+
+    const durationSec = ((Date.now() - startTime) / 1000).toFixed(1);
+    
+    if (durationSec < 1.2 || volumeSamples.length < 10) {
+        document.getElementById('status-text').innerText = "Troppo veloce! Riprova leggendo tutta la frase.";
+        return;
+    }
+
+    const avgVol = volumeSamples.reduce((a, b) => a + b, 0) / volumeSamples.length;
+    const hesitationRatio = pauseCount / volumeSamples.length;
+
+    let drunkLevel = Math.round((hesitationRatio * 75) + (durationSec > 5.5 ? (durationSec - 5.5) * 10 : 0) + (avgVol < 15 ? 20 : 0));
+    drunkLevel = Math.max(4, Math.min(99, drunkLevel + Math.floor(Math.random() * 10)));
+
+    let title = "🍷 CORSIVO PURO AL 100%";
+    let desc = "Non si capisce più niente. Sequestrategli il telefono subito!";
+
+    if (drunkLevel <= 22) {
+        title = "💧 ACQUA FRIZZANTE";
+        desc = "Sobrio come un giudice. Riporti tutti a casa stasera!";
+    } else if (drunkLevel <= 52) {
+        title = "🥂 BRILLO TATTICO";
+        desc = "Qualche lettera inizia a scivolare. Occhio al prossimo giro!";
+    } else if (drunkLevel <= 80) {
+        title = "🥴 MODALITÀ EX ATTIVATA";
+        desc = "Stai già per scrivere messaggi di cui ti pentirai domani.";
+    }
+
+    document.getElementById('score-percent').innerText = drunkLevel + "%";
+    document.getElementById('verdict-title').innerText = title;
+    document.getElementById('verdict-desc').innerText = desc;
+    document.getElementById('stats-box').innerText = `Tempo: ${durationSec}s | Stabilità voce: ${100 - drunkLevel}%`;
+    showScreen('result-screen');
+}
+
+function shareResult() {
+    const perc = document.getElementById('score-percent').innerText;
+    const title = document.getElementById('verdict-title').innerText;
+    const text = `Ho fatto il test su Parli in Corsivo? Risultato: ${perc} (${title})!`;
+    if (navigator.share) {
+        navigator.share({ title: 'Parli in Corsivo?', text: text });
+    } else {
+        alert("Risultato: " + text);
+    }
+}
+
+function showScreen(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+}
+
+function goHome() {
+    showScreen('home-screen');
+}
+</script>
+</body>
+</html>
